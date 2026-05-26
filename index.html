@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Honest Sharpe - Search-Aware Sharpe Check + CI Calculator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  *{box-sizing:border-box}
+  body{font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0d1117;color:#c9d1d9;margin:0;padding:32px 24px;max-width:880px;margin-left:auto;margin-right:auto}
+  h1{font-size:24px;margin:0 0 4px 0;color:#fff}
+  h2{font-size:13px;color:#8b949e;text-transform:uppercase;letter-spacing:0.08em;margin:32px 0 12px 0;font-weight:600}
+  .sub{color:#8b949e;font-size:13px;margin-bottom:8px}
+  a{color:#58a6ff}
+  .card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:20px 24px;margin-bottom:16px}
+  .row{display:grid;grid-template-columns:240px 1fr;gap:12px 16px;align-items:center;margin-bottom:14px}
+  label{color:#c9d1d9;font-weight:500}
+  .hint{color:#8b949e;font-size:12px;grid-column:2;margin-top:-8px}
+  input[type=number]{background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:8px 10px;font:inherit;width:180px;font-variant-numeric:tabular-nums}
+  input[type=number]:focus{outline:none;border-color:#58a6ff}
+  button{background:#238636;color:#fff;border:none;border-radius:6px;padding:10px 20px;font-weight:600;cursor:pointer;font-size:15px;margin-top:8px}
+  button:hover{background:#2ea043}
+  .verdict{padding:20px 24px;border-radius:8px;font-weight:600;font-size:18px;margin-top:24px;text-align:center;letter-spacing:0.04em}
+  .v-pass{background:#1a3a1f;color:#7ee787;border:1px solid #2f7a3a}
+  .v-suspect{background:#3a2a05;color:#ffd866;border:1px solid #7d5f00}
+  .v-fail{background:#3a1010;color:#ff7b72;border:1px solid #8b1a1a}
+  .metric-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+  .metric{background:#0d1117;border:1px solid #21262d;padding:14px 18px;border-radius:6px}
+  .metric-name{color:#8b949e;font-size:11px;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px}
+  .metric-value{font-size:22px;font-variant-numeric:tabular-nums;color:#fff;font-weight:600}
+  .reasoning{background:#0d1117;border:1px solid #21262d;border-radius:6px;padding:16px 20px;margin-top:16px;color:#c9d1d9;font-size:14px;line-height:1.6}
+  .reasoning b{color:#fff}
+  .notice{background:#0d1117;border:1px solid #21262d;border-radius:6px;padding:14px 18px;margin-top:16px;color:#c9d1d9;font-size:13px;line-height:1.6}
+  .small{color:#8b949e;font-size:12px}
+  details{margin-top:24px;color:#c9d1d9}
+  details summary{cursor:pointer;color:#58a6ff;font-weight:500;padding:6px 0}
+  details .body{padding:8px 4px 4px 4px;color:#c9d1d9;font-size:14px;line-height:1.6}
+  details .body p{margin:8px 0}
+  code{background:#21262d;padding:2px 6px;border-radius:3px;font:13px monospace;color:#c9d1d9}
+  footer{margin-top:48px;padding-top:20px;border-top:1px solid #21262d;color:#8b949e;font-size:12px;line-height:1.6}
+  @media (max-width: 640px){
+    .row{grid-template-columns:1fr}
+    .hint{grid-column:auto;margin-top:-6px}
+    .metric-grid{grid-template-columns:1fr}
+    input[type=number]{width:100%}
+  }
+</style>
+</head>
+<body>
+
+<h1>Honest Sharpe</h1>
+<div class="sub">Reality-check your backtest. Computes a search-aware Sharpe significance check in the style of the Deflated Sharpe Ratio (Bailey and Lopez de Prado, 2014), plus a proper Sharpe confidence interval. No dependencies. Runs entirely in your browser.</div>
+
+<div class="card">
+  <h2 style="margin-top:0">Inputs</h2>
+
+  <div class="row">
+    <label for="sr">Observed Sharpe (annualized)</label>
+    <input type="number" id="sr" value="2.0" step="0.1">
+  </div>
+  <div class="hint">The headline Sharpe ratio your backtest produced, annualized by sqrt(periods per year). This is what most backtests report by default.</div>
+
+  <div class="row">
+    <label for="m">Periods per year</label>
+    <input type="number" id="m" value="252" step="1" min="1">
+  </div>
+  <div class="hint">Annualization factor. Daily = 252 trading days, hourly = 8760 clock hours, 8h funding intervals = 1095. The math operates in per-period units; this converts.</div>
+
+  <div class="row">
+    <label for="n">Number of trials (N)</label>
+    <input type="number" id="n" value="1" step="1" min="1">
+  </div>
+  <div class="hint">How many strategy variants did you actually test before picking this one? If you swept 20 parameter combinations and reported the best, N = 20.</div>
+
+  <div class="row">
+    <label for="trialsd">Cross-trial Sharpe SD (annualized, optional)</label>
+    <input type="number" id="trialsd" value="" step="0.01" min="0" placeholder="e.g. 0.45">
+  </div>
+  <div class="hint">If you know the standard deviation of annualized Sharpe ratios across the variants you tested, enter it here for a closer paper-style DSR benchmark. If left blank, the tool falls back to the zero-skill null approximation V approx sqrt(1 / (T - 1)).</div>
+
+  <div class="row">
+    <label for="t">Number of observations (T)</label>
+    <input type="number" id="t" value="252" step="1" min="2">
+  </div>
+  <div class="hint">Number of return periods in the backtest. Daily backtest over 1 year is about 252. Hourly over 30 days is about 720. Trade-by-trade data is about trade count.</div>
+
+  <div class="row">
+    <label for="skew">Skewness (gamma3)</label>
+    <input type="number" id="skew" value="0" step="0.1">
+  </div>
+  <div class="hint">Skewness of per-period returns. 0 = symmetric default. Short-vol and carry-like strategies often have meaningfully negative skew.</div>
+
+  <div class="row">
+    <label for="kurt">Kurtosis (gamma4, regular not excess)</label>
+    <input type="number" id="kurt" value="3" step="0.5" min="1">
+  </div>
+  <div class="hint">Regular kurtosis of per-period returns. 3 = normal distribution. Real financial returns are often much higher.</div>
+
+  <button onclick="calculate()">Compute Honest Sharpe</button>
+</div>
+
+<div id="output"></div>
+
+<details>
+  <summary>What is the search-aware Sharpe check doing?</summary>
+  <div class="body">
+    <p>A Sharpe ratio from a backtest is almost never the strategy's true Sharpe. Three adjustments matter.</p>
+    <p><b>1. Selection bias.</b> If you tested many variants and kept the best, even purely random strategies will produce something that looks impressive. The benchmark should move up with the number of trials.</p>
+    <p><b>2. Sample length.</b> A Sharpe of 2.0 over 30 observations means very different evidence than a Sharpe of 2.0 over 5,000 observations. Standard error shrinks with sample size.</p>
+    <p><b>3. Non-normality.</b> Skewed and fat-tailed returns make Sharpe estimates noisier than the textbook Gaussian formula suggests.</p>
+    <p>This calculator uses the Bailey and Lopez de Prado extreme-value benchmark. If you supply cross-trial Sharpe dispersion, it uses that directly. If you leave it blank, it falls back to the common null approximation based on sample length alone so the tool stays useful for quick audits.</p>
+  </div>
+</details>
+
+<details>
+  <summary>Why are the confidence intervals so wide?</summary>
+  <div class="body">
+    <p>Even before correcting for multiple testing, a backtest only gives you an estimate of Sharpe. The standard error of that estimate can be surprisingly large, especially after annualization.</p>
+    <p>The tool reports a standalone 95% confidence interval for the annualized Sharpe using the higher-moment adjustment from the probabilistic Sharpe ratio literature. For a 1-year daily backtest with observed Sharpe 1.0, the interval is roughly [-0.97, 2.97].</p>
+    <p>That width is the whole point: point estimates feel precise long before they actually are.</p>
+  </div>
+</details>
+
+<details>
+  <summary>Honest limitations</summary>
+  <div class="body">
+    <p>This is a frequentist calculator. It cannot tell you the strategy's true Sharpe; it can only describe how surprising the observed Sharpe is under the assumptions you entered.</p>
+    <p>If your candidate strategies are correlated, raw N is too large and the multiple-testing adjustment becomes too harsh. Parameter sweeps on one model are not the same thing as genuinely independent hypotheses.</p>
+    <p>If you leave cross-trial Sharpe SD blank, the expected-max benchmark uses V approx sqrt(1 / (T - 1)). That is a practical fallback, not complete knowledge of your search process.</p>
+    <p>Skewness and kurtosis are sample estimates. If your backtest missed the regime that matters most, those inputs can still be optimistic.</p>
+    <p>This is not a substitute for out-of-sample testing, walk-forward validation, or a pre-registered kill policy.</p>
+  </div>
+</details>
+
+<footer>
+  Built 2026-05-26. Single-file, vanilla JS, no dependencies. MIT licensed.<br>
+  This tool does not provide investment advice. It checks the statistical credibility of a reported Sharpe ratio under small-sample and multiple-testing adjustments.
+</footer>
+
+<script>
+// Standard normal CDF via Abramowitz and Stegun 7.1.26.
+function normalCDF(z) {
+  const sign = z < 0 ? -1 : 1;
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t
+                - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return 0.5 * (1 + sign * y);
+}
+
+// Standard normal inverse CDF via Peter Acklam's algorithm.
+function normalInverseCDF(p) {
+  if (p <= 0 || p >= 1) {
+    if (p === 0) return -Infinity;
+    if (p === 1) return Infinity;
+    return NaN;
+  }
+  const a = [-3.969683028665376e+01, 2.209460984245205e+02,
+             -2.759285104469687e+02, 1.383577518672690e+02,
+             -3.066479806614716e+01, 2.506628277459239e+00];
+  const b = [-5.447609879822406e+01, 1.615858368580409e+02,
+             -1.556989798598866e+02, 6.680131188771972e+01,
+             -1.328068155288572e+01];
+  const c = [-7.784894002430293e-03, -3.223964580411365e-01,
+             -2.400758277161838e+00, -2.549732539343734e+00,
+              4.374664141464968e+00, 2.938163982698783e+00];
+  const d = [7.784695709041462e-03, 3.224671290700398e-01,
+             2.445134137142996e+00, 3.754408661907416e+00];
+  const pLow = 0.02425;
+  const pHigh = 1 - pLow;
+  let q;
+  let r;
+  if (p < pLow) {
+    q = Math.sqrt(-2 * Math.log(p));
+    return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
+           ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+  }
+  if (p <= pHigh) {
+    q = p - 0.5;
+    r = q * q;
+    return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q /
+           (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+  }
+  q = Math.sqrt(-2 * Math.log(1 - p));
+  return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
+          ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+}
+
+const EULER_MASCHERONI = 0.5772156649015329;
+
+function expectedMaxSharpe(nTrials, observations, trialSdAnnual, periodsPerYear) {
+  if (!Number.isFinite(nTrials) || nTrials <= 1) {
+    return { value: 0, benchmarkSource: "single_trial" };
+  }
+
+  const maxZ =
+    (1 - EULER_MASCHERONI) * normalInverseCDF(1 - 1 / nTrials) +
+    EULER_MASCHERONI * normalInverseCDF(1 - 1 / (nTrials * Math.E));
+
+  const hasObservedTrialSd = Number.isFinite(trialSdAnnual) && trialSdAnnual >= 0;
+  const trialSdPerPeriod = hasObservedTrialSd
+    ? trialSdAnnual / Math.sqrt(periodsPerYear)
+    : Math.sqrt(1 / (observations - 1));
+
+  return {
+    value: trialSdPerPeriod * maxZ,
+    benchmarkSource: hasObservedTrialSd ? "observed_trial_sd" : "null_approximation"
+  };
+}
+
+function sharpeVarianceTerm(srPerPeriod, skew, kurt) {
+  return 1 - skew * srPerPeriod + ((kurt - 1) / 4) * srPerPeriod * srPerPeriod;
+}
+
+function probabilisticSharpe(srPerPeriod, benchmarkPerPeriod, observations, skew, kurt) {
+  if (observations < 2) return NaN;
+  const sigma2 = sharpeVarianceTerm(srPerPeriod, skew, kurt);
+  if (sigma2 <= 0) return NaN;
+  const z = (srPerPeriod - benchmarkPerPeriod) * Math.sqrt(observations - 1) / Math.sqrt(sigma2);
+  return normalCDF(z);
+}
+
+function deflatedSharpe(srPerPeriod, nTrials, observations, skew, kurt, trialSdAnnual, periodsPerYear) {
+  const benchmark = expectedMaxSharpe(nTrials, observations, trialSdAnnual, periodsPerYear);
+  return {
+    probability: probabilisticSharpe(srPerPeriod, benchmark.value, observations, skew, kurt),
+    benchmarkPerPeriod: benchmark.value,
+    benchmarkSource: benchmark.benchmarkSource
+  };
+}
+
+function sharpeCI(srPerPeriod, observations, skew, kurt) {
+  if (observations < 2) return null;
+  const sigma2 = sharpeVarianceTerm(srPerPeriod, skew, kurt);
+  if (sigma2 <= 0) return null;
+  const se = Math.sqrt(sigma2 / (observations - 1));
+  return { se, lo: srPerPeriod - 1.96 * se, hi: srPerPeriod + 1.96 * se };
+}
+
+function $(id) { return document.getElementById(id); }
+function fmt(x, digits) { return (typeof x === "number" && isFinite(x)) ? x.toFixed(digits || 3) : "--"; }
+function pct(x, digits) { return (typeof x === "number" && isFinite(x)) ? (100 * x).toFixed(digits || 1) + "%" : "--"; }
+
+function parseOptionalNumber(raw) {
+  const trimmed = String(raw).trim();
+  if (trimmed === "") return null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) ? value : NaN;
+}
+
+function renderError(message) {
+  $("output").innerHTML = '<div class="card"><b>Invalid input.</b> ' + message + "</div>";
+}
+
+function calculate() {
+  const srAnnual = Number($("sr").value);
+  const periodsPerYear = Number($("m").value);
+  const nTrials = Number($("n").value);
+  const trialSdAnnual = parseOptionalNumber($("trialsd").value);
+  const observations = Number($("t").value);
+  const skew = Number($("skew").value);
+  const kurt = Number($("kurt").value);
+
+  if (!Number.isFinite(srAnnual)) return renderError("Observed Sharpe must be numeric.");
+  if (!Number.isFinite(periodsPerYear) || !Number.isInteger(periodsPerYear) || periodsPerYear < 1) {
+    return renderError("Periods per year must be an integer greater than or equal to 1.");
+  }
+  if (!Number.isFinite(nTrials) || !Number.isInteger(nTrials) || nTrials < 1) {
+    return renderError("Number of trials must be an integer greater than or equal to 1.");
+  }
+  if (trialSdAnnual !== null && (!Number.isFinite(trialSdAnnual) || trialSdAnnual < 0)) {
+    return renderError("Cross-trial Sharpe SD must be blank or a number greater than or equal to 0.");
+  }
+  if (!Number.isFinite(observations) || !Number.isInteger(observations) || observations < 2) {
+    return renderError("Number of observations must be an integer greater than or equal to 2.");
+  }
+  if (!Number.isFinite(skew)) return renderError("Skewness must be numeric.");
+  if (!Number.isFinite(kurt) || kurt < 1) return renderError("Kurtosis must be numeric and at least 1.");
+
+  const sqrtPeriods = Math.sqrt(periodsPerYear);
+  const srPerPeriod = srAnnual / sqrtPeriods;
+
+  const dsr = deflatedSharpe(srPerPeriod, nTrials, observations, skew, kurt, trialSdAnnual, periodsPerYear);
+  const ciPerPeriod = sharpeCI(srPerPeriod, observations, skew, kurt);
+
+  if (!Number.isFinite(dsr.probability) || !ciPerPeriod) {
+    return renderError("These inputs imply a non-positive Sharpe variance term. Re-check Sharpe, skewness, kurtosis, and sample size.");
+  }
+
+  const benchmarkAnnual = dsr.benchmarkPerPeriod * sqrtPeriods;
+  const ciAnnual = {
+    se: ciPerPeriod.se * sqrtPeriods,
+    lo: ciPerPeriod.lo * sqrtPeriods,
+    hi: ciPerPeriod.hi * sqrtPeriods
+  };
+
+  let verdictClass = "v-fail";
+  let verdictText = "FAIL - observed Sharpe is consistent with luck across trials";
+  if (dsr.probability >= 0.95) {
+    verdictClass = "v-pass";
+    verdictText = "PASS - statistically credible";
+  } else if (dsr.probability >= 0.80) {
+    verdictClass = "v-suspect";
+    verdictText = "SUSPECT - short of conventional significance";
+  }
+
+  let html = '<div class="verdict ' + verdictClass + '">' + verdictText + "</div>";
+
+  if (nTrials > 1 && dsr.benchmarkSource === "null_approximation") {
+    html += '<div class="notice">Cross-trial Sharpe SD was left blank, so the multiple-testing benchmark uses the fallback V approx sqrt(1 / (T - 1)). If you know the dispersion of Sharpe ratios across your tested variants, enter it for a closer paper-style DSR input.</div>';
+  }
+
+  html += '<div class="metric-grid">';
+  html += '<div class="metric"><div class="metric-name">Deflated Sharpe probability</div><div class="metric-value">' + pct(dsr.probability, 1) + "</div></div>";
+  html += '<div class="metric"><div class="metric-name">Expected max Sharpe under H0 across N=' + nTrials + ' trials (annualized)</div><div class="metric-value">' + fmt(benchmarkAnnual, 3) + "</div></div>";
+  html += '<div class="metric"><div class="metric-name">Sharpe 95% CI (annualized, single-trial)</div><div class="metric-value">[' + fmt(ciAnnual.lo, 2) + ", " + fmt(ciAnnual.hi, 2) + "]</div></div>";
+  html += '<div class="metric"><div class="metric-name">Sharpe SE (annualized)</div><div class="metric-value">&plusmn;' + fmt(ciAnnual.se, 3) + "</div></div>";
+  html += "</div>";
+
+  let reasoning = '<div class="reasoning"><b>Honest reading.</b><br>';
+  if (nTrials > 1) {
+    if (dsr.benchmarkSource === "observed_trial_sd") {
+      reasoning += "You supplied a cross-trial annualized Sharpe SD of <b>" + fmt(trialSdAnnual, 3) + "</b>, so the selection-bias hurdle is using observed trial dispersion.<br><br>";
+    } else {
+      reasoning += "You left cross-trial Sharpe SD blank, so the selection-bias hurdle is using the null fallback V approx sqrt(1 / (T - 1)). That is useful for a quick audit, but observed trial dispersion is better when you have it.<br><br>";
+    }
+    reasoning += "Across N=" + nTrials + " trials of no-skill strategies, the expected best annualized Sharpe purely by luck is <b>" + fmt(benchmarkAnnual, 3) + "</b>. ";
+    reasoning += "Your observed annualized Sharpe of " + fmt(srAnnual, 2) + (srAnnual > benchmarkAnnual ? " exceeds " : " does not exceed ") + "that hurdle.<br><br>";
+  } else {
+    reasoning += "You reported N=1 trial, so there is no multiple-testing inflation penalty. If you actually screened more variants before choosing this one, increase N and re-run.<br><br>";
+  }
+
+  reasoning += "Given T=" + observations + ", periods/year=" + periodsPerYear + ", skewness=" + fmt(skew, 1) + ", and kurtosis=" + fmt(kurt, 1) + ", the probability that the true Sharpe exceeds the deflated hurdle is <b>" + pct(dsr.probability, 1) + "</b>.<br><br>";
+  reasoning += "Even before multiple-testing adjustment, the standalone 95% CI for the annualized Sharpe is <b>[" + fmt(ciAnnual.lo, 2) + ", " + fmt(ciAnnual.hi, 2) + "]</b>. ";
+  reasoning += (2 * 1.96 * ciAnnual.se > 0.6)
+    ? "That is a wide interval. Point estimate alone is not a reliable guide.<br><br>"
+    : "That is a relatively tight interval.<br><br>";
+
+  if (dsr.probability < 0.80) {
+    reasoning += "<b>Bottom line:</b> this result is consistent with luck across the tested search space. Do not treat it as deployable evidence.";
+  } else if (dsr.probability < 0.95) {
+    reasoning += "<b>Bottom line:</b> interesting, but not strong enough to clear a conventional 95% bar. Get more out-of-sample evidence before trusting it.";
+  } else {
+    reasoning += "<b>Bottom line:</b> statistically credible given the assumptions you entered. That is still not a guarantee of future performance.";
+  }
+  reasoning += "</div>";
+
+  html += reasoning;
+  $("output").innerHTML = html;
+}
+
+window.addEventListener("DOMContentLoaded", calculate);
+</script>
+</body>
+</html>
