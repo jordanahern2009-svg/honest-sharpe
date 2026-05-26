@@ -1,5 +1,5 @@
 # Honest Sharpe
-
+**Try it live: [jordanahern2009-svg.github.io/honest-sharpe](https://jordanahern2009-svg.github.io/honest-sharpe/)**
 A single-page reality-check for backtest Sharpe ratios. Plug in your observed
 Sharpe, the number of variants you actually tested, and the sample size, and
 out comes a search-aware Sharpe significance check in the style of the
